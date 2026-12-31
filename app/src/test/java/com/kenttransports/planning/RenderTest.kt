@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Shader
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -124,6 +126,38 @@ class RenderTest {
         val week = show(Sample.scene(offset = 3), Kind.WEEK)
         assertEquals("29 mars – 4 avr.", week.findViewById<TextView>(R.id.title).text); assertEquals(7, week.findViewById<ViewGroup>(R.id.rows).childCount)
     }
+
+    /** Chaque mission dessinée a son bouton, posé juste dessus, qui ouvre sa fiche ; à côté, le jour s'ouvre dans la vue du widget. */
+    private fun tapping() {
+        val app = context as Application
+        fun opened(view: View): String { while (shadowOf(app).nextStartedActivity != null) { /* oublie les précédentes */ }; view.performClick(); return shadowOf(app).nextStartedActivity.dataString!!.removePrefix(SITE) }
+        for ((kind, sizes) in mapOf(Kind.MONTH to listOf(340 to 420, 260 to 250, 400 to 620, 373 to 511), Kind.WEEK to listOf(340 to 380, 260 to 220, 400 to 560))) for ((w, h) in sizes) {
+            val scene = Sample.scene()
+            val view = show(scene, kind, w, h)
+            val image = picture(view)
+            val d = context.resources.displayMetrics.density
+            fun buttons(v: View): List<View> = if (v.id == R.id.part && v.hasOnClickListeners()) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { buttons(v.getChildAt(it)) } else emptyList()
+            val found = buttons(view)
+            assertTrue("$kind $w×$h : ${found.size}", found.size >= if (h > 400 && kind == Kind.MONTH) 25 else 5)
+            for (b in found) {
+                val at = Rect(0, 0, b.width, b.height).also { (view as ViewGroup).offsetDescendantRectToMyCoords(b, it) }
+                val url = opened(b)
+                val mission = scene.missions.single { it.url == url }
+                assertTrue(b.contentDescription.startsWith(mission.label)); assertTrue("trop petit : ${b.width / d}×${b.height / d}", b.width / d > 25 && b.height / d > 11)
+                // Le bord droit et le bas du bouton tombent sur le bloc de couleur de cette mission, pas sur celui d'à côté.
+                for (y in listOf(7.5f, b.height / d - 3.5f)) {
+                    val seen = image.getPixel(at.right - (1.2f * d).toInt(), at.top + (y * d).toInt())
+                    assertTrue("$kind $w×$h $url", (0..16 step 8).all { abs((seen ushr it and 255) - (mission.color ushr it and 255)) < 20 })   // bords lissés
+                }
+            }
+            val rows = view.findViewById<ViewGroup>(R.id.rows)
+            val today = if (kind == Kind.MONTH) (rows.getChildAt(2) as ViewGroup).getChildAt(2) else (rows.getChildAt(2) as ViewGroup).getChildAt(0)
+            assertEquals(if (kind == Kind.MONTH) "/planning/?vue=mois&date=2027-03-10&jour=1" else "/planning/?vue=semaine&date=2027-03-10", opened(today))
+        }
+    }
+
+    @Test fun tappingSharp() = tapping()
+    @Test @Config(sdk = [28], qualifiers = "fr-w411dp-h890dp-420dpi") fun tappingOld() = tapping()
 
     private fun gallery(name: String) {
         val scene = Sample.scene()

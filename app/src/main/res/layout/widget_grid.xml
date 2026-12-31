@@ -12,7 +12,7 @@
             <ImageView android:id="@+id/refresh" style="@style/W.Icon" android:src="@drawable/ic_refresh" android:contentDescription="@string/refresh" />
         </LinearLayout>
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-            <!-- Dessinée par Grid.kt ; par-dessus, un bouton invisible par jour. -->
+            <!-- Dessinée par Grid.kt ; par-dessus, un bouton invisible par jour et par mission. -->
             <ImageView android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
             <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" />
         </FrameLayout>

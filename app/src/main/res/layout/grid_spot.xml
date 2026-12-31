@@ -1,0 +1,2 @@
+<!-- Bouton invisible posé sur une mission ; sa taille vient de ses marges (Widgets.kt). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/part" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/press_cell" />

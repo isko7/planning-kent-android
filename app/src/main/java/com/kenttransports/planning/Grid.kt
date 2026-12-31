@@ -16,10 +16,13 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** Dessin des calendriers du mois et de la semaine : une image, sur laquelle le widget pose un bouton invisible par jour. */
+/** Dessin des calendriers du mois et de la semaine : une image, sur laquelle le widget pose un bouton invisible par jour et par
+    mission. */
 class Grid(private val context: Context, private val w: Float, private val h: Float, private val look: Look, private val night: Boolean) {
     private val scale = context.resources.displayMetrics.density.coerceAtMost(2.5f)   // au-delà, l'image pèse sans que cela se voie
     val bitmap: Bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    /** Missions dessinées, et leur place sur l'image, en dp. */
+    val spots = mutableListOf<Spot>()
     private val canvas = Canvas(bitmap).apply { scale(scale, scale) }   // tout le reste est en dp
 
     private val ink = color(R.color.text)
@@ -69,7 +72,7 @@ class Grid(private val context: Context, private val w: Float, private val h: Fl
         var y = top
         for (i in 0 until shown) {
             val tall = all[i].lineCount * line + 3
-            block(missions[i].color, x, y, width, tall)
+            block(missions[i], x, y, width, tall)
             draw(all[i], x + 2.5f, y + 1.5f, line)
             y += tall + GAP
         }
@@ -119,8 +122,7 @@ class Grid(private val context: Context, private val w: Float, private val h: Fl
         val start = top + (row - used * (tall + GAP) + GAP) / 2
         for (b in boxes) {
             val y = start + b.line * (tall + GAP)
-            block(b.mission.color, left + b.x, y, b.width, tall)
-            chip.color = on(b.mission.color)
+            block(b.mission, left + b.x, y, b.width, tall)
             canvas.drawText(b.text, left + b.x + 5, y + tall / 2 + chip.textSize * .36f, chip)
         }
         if (boxes.size < missions.size) {
@@ -153,10 +155,12 @@ class Grid(private val context: Context, private val w: Float, private val h: Fl
         }
     }
 
-    private fun block(color: Int, x: Float, y: Float, width: Float, height: Float) {
-        fill.color = color
-        canvas.drawRoundRect(RectF(x, y, x + width, y + height), 3f, 3f, fill)
-        chip.color = on(color)
+    private fun block(mission: Mission, x: Float, y: Float, width: Float, height: Float) {
+        val box = RectF(x, y, x + width, y + height)
+        spots += Spot(mission, box)
+        fill.color = mission.color
+        canvas.drawRoundRect(box, 3f, 3f, fill)
+        chip.color = on(mission.color)
     }
 
     private fun number(day: LocalDate, x: Float, y: Float, size: Float, color: Int, today: Boolean) {
@@ -175,10 +179,12 @@ class Grid(private val context: Context, private val w: Float, private val h: Fl
         canvas.drawText(label, x, baseline, text)
     }
 
+    class Spot(val mission: Mission, val box: RectF)
+
     companion object {
         const val HEAD = 20f      // noms des jours, vue du mois
         const val LABEL = 46f     // jour, vue de la semaine
-        private const val GAP = 2f
+        const val GAP = 2f        // entre deux missions
         private const val TEXT = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG   // mesures exactes malgré l'agrandissement
         private val DAYS = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
         val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)

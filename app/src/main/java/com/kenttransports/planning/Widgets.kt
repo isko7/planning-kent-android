@@ -21,6 +21,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 abstract class KentWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Refresh.all(context)
@@ -160,13 +161,18 @@ object Widgets {
         val month = YearMonth.from(scene.today).plusMonths(scene.offset.toLong())
         header(context, views, scene, title("LLLL yyyy", month.atDay(1)))
         arrows(context, views, id, back = month.atDay(1) > planning.from.plusDays(6), forward = month.atEndOfMonth() < planning.to.minusDays(6))
-        grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).month(month, scene.today, scene.missions) }
+        val spots = grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).month(month, scene.today, scene.missions) }
         val byDay = scene.missions.groupBy { it.date }
+        val height = (h - HEADER - BOTTOM - Grid.HEAD) / Grid.weeks(month).size
         views.removeAllViews(R.id.rows)
         views.addView(R.id.rows, RemoteViews(context.packageName, R.layout.grid_head))
-        for (monday in Grid.weeks(month)) {
+        Grid.weeks(month).forEachIndexed { r, monday ->
             val row = RemoteViews(context.packageName, R.layout.grid_week)
-            CELLS.forEachIndexed { i, cell -> day(context, row, cell, monday.plusDays(i.toLong()), scene, byDay) }
+            CELLS.forEachIndexed { i, cell ->
+                val day = monday.plusDays(i.toLong())
+                day(context, row, cell, day, scene, byDay, "mois")
+                missions(context, row, cell, spots[day].orEmpty(), (w - SIDES) / 7 * i, Grid.HEAD + height * r)
+            }
             views.addView(R.id.rows, row)
         }
         return views
@@ -179,12 +185,14 @@ object Widgets {
         val from = if (monday.month == sunday.month) "${monday.dayOfMonth}" else title("d MMM", monday)
         header(context, views, scene, "$from – ${title("d MMM", sunday)}")
         arrows(context, views, id, back = monday > planning.from, forward = sunday < planning.to)
-        grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).week(monday, scene.today, scene.missions, scene.several) }
+        val spots = grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).week(monday, scene.today, scene.missions, scene.several) }
         val byDay = scene.missions.groupBy { it.date }
         views.removeAllViews(R.id.rows)
         for (i in 0..6) {
             val row = RemoteViews(context.packageName, R.layout.grid_day)
-            day(context, row, R.id.d1, monday.plusDays(i.toLong()), scene, byDay)
+            val day = monday.plusDays(i.toLong())
+            day(context, row, R.id.d1, day, scene, byDay, "semaine")
+            missions(context, row, R.id.d1, spots[day].orEmpty(), 0f, (h - HEADER - BOTTOM) / 7 * i)
             views.addView(R.id.rows, row)
         }
         return views
@@ -193,18 +201,48 @@ object Widgets {
     private fun title(pattern: String, day: LocalDate) = day.format(DateTimeFormatter.ofPattern(pattern, Locale.FRANCE)).replaceFirstChar { it.titlecase(Locale.FRANCE) }
 
     /** Thème automatique, Android 12 et plus : l'image claire et la sombre, le téléphone choisit. */
-    private fun grid(context: Context, look: Look, views: RemoteViews, draw: (Boolean) -> Grid) {
-        if (look.theme == Look.Theme.AUTO && Build.VERSION.SDK_INT >= 31)
-            views.setIcon(R.id.grid, "setImageIcon", Icon.createWithBitmap(draw(false).bitmap), Icon.createWithBitmap(draw(true).bitmap))
-        else views.setImageViewBitmap(R.id.grid, draw(look.night(context)).bitmap)
+    private fun grid(context: Context, look: Look, views: RemoteViews, draw: (Boolean) -> Grid): Map<LocalDate, List<Grid.Spot>> {
+        val both = look.theme == Look.Theme.AUTO && Build.VERSION.SDK_INT >= 31
+        val grid = draw(!both && look.night(context))
+        if (both) views.setIcon(R.id.grid, "setImageIcon", Icon.createWithBitmap(grid.bitmap), Icon.createWithBitmap(draw(true).bitmap))
+        else views.setImageViewBitmap(R.id.grid, grid.bitmap)
+        return grid.spots.groupBy { it.mission.date }
     }
 
-    /** Bouton invisible d'un jour : sa semaine dans l'agenda du site ; lu à voix haute pour qui n'y voit pas. */
-    private fun day(context: Context, row: RemoteViews, cell: Int, day: LocalDate, scene: Scene, byDay: Map<LocalDate, List<Mission>>) {
+    /** Boutons invisibles des missions d'une case, dont le coin est en [left], [top] sur l'image : chacun ouvre sa fiche. Avant Android 12, un
+        widget ne place rien à un endroit précis ; des morceaux à la bonne taille, l'un après l'autre, y arrivent partout. */
+    private fun missions(context: Context, row: RemoteViews, cell: Int, spots: List<Grid.Spot>, left: Float, top: Float) {
+        val density = context.resources.displayMetrics.density
+        fun part(layout: Int, w: Float, h: Float) = RemoteViews(context.packageName, layout).apply {
+            setViewPadding(R.id.part, (w * density).roundToInt(), (h * density).roundToInt(), 0, 0)
+        }
+        val near = 2 * Grid.GAP   // en deçà, le bouton prend la place : il n'en est que plus facile à toucher
+        var y = top
+        for (line in spots.groupBy { it.box.top }.values) {
+            val box = line[0].box
+            if (box.top - y > near) { row.addView(cell, part(R.layout.grid_gap, 1f, box.top - y)); y = box.top }
+            var x = left
+            val parts = mutableListOf<RemoteViews>()
+            for (spot in line) {
+                if (spot.box.left - x > near) { parts += part(R.layout.grid_gap, spot.box.left - x, 1f); x = spot.box.left }
+                parts += part(R.layout.grid_spot, spot.box.right - x, box.bottom + Grid.GAP / 2 - y).apply {
+                    setContentDescription(R.id.part, listOfNotNull(spot.mission.label, spot.mission.start?.format(Grid.HM)).joinToString())
+                    setOnClickPendingIntent(R.id.part, site(context, spot.mission.url))
+                }
+                x = spot.box.right
+            }
+            row.addView(cell, parts.singleOrNull() ?: RemoteViews(context.packageName, R.layout.grid_line).apply { parts.forEach { addView(R.id.line, it) } })
+            y = box.bottom + Grid.GAP / 2
+        }
+    }
+
+    /** Bouton invisible d'un jour : le site s'ouvre dans la même vue que le widget ; lu à voix haute pour qui n'y voit pas. */
+    private fun day(context: Context, row: RemoteViews, cell: Int, day: LocalDate, scene: Scene, byDay: Map<LocalDate, List<Mission>>, view: String) {
         val names = byDay[day].orEmpty().joinToString { it.label }
         row.setContentDescription(cell, day.format(DAY) + if (names.isEmpty()) "" else " : $names")
         val driver = if (scene.driver == 0) "" else "&driver_id=${scene.driver}"
-        row.setOnClickPendingIntent(cell, site(context, "/planning/?vue=agenda&date=$day$driver"))
+        val list = if (view == "mois") "&jour=1" else ""   // la liste de ses missions, déjà ouverte
+        row.setOnClickPendingIntent(cell, site(context, "/planning/?vue=$view&date=$day$list$driver"))
     }
 
     // ---------------------------------------------------------------- listes : le contenu est dans Lists.kt

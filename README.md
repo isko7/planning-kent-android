@@ -6,7 +6,8 @@ se reconnecter, et ses widgets pour l'écran d'accueil : mois, semaine, missions
 raccourcis. Un chauffeur n'y voit que ses missions. Le thème (automatique, clair
 ou sombre) et l'opacité du fond se règlent pour tous les widgets dans les
 réglages de l'appli, ou pour un seul par un appui long dessus (Android 12 et
-plus) ; ils se choisissent aussi en posant un widget.
+plus) ; ils se choisissent aussi en posant un widget. Dans les calendriers, une
+mission touchée ouvre sa fiche ; ailleurs, le site s'ouvre dans la même vue.
 
 L'appli n'est pas sur le Play Store : l'APK est publié dans les *Releases* de ce
 dépôt, qui doit être **public** pour que les téléphones le téléchargent. Elle se
