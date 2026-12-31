@@ -47,7 +47,7 @@ echo "     Secret : Cmd+V, puis « Add secret »."
 read -r -p "     Quand c'est enregistré, revenez ici et appuyez sur Entrée. " _ < /dev/tty
 echo
 printf %s "$empreinte" | pbcopy
-echo "3/3. PAS SECRET : l'empreinte est copiée. Sur Vercel, variable ANDROID_CERT_SHA256 (ou collez-la dans la discussion)."
+echo "3/3. PAS SECRET : l'empreinte est copiée. À reporter dans app/config.py du site (ou collez-la dans la discussion)."
 echo "     $empreinte"
 echo
 echo "Gardez une copie de ce dossier (clé USB par exemple) : $dossier"

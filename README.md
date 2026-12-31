@@ -37,9 +37,8 @@ Une seule fois :
    bash outils/creer-cle.sh
    ```
 
-2. Renseigner l'empreinte affichée dans la variable `ANDROID_CERT_SHA256` du
-   site (Vercel), puis le redéployer : une variable ne vaut qu'au déploiement
-   suivant.
+2. Reporter l'empreinte affichée (elle n'est pas secrète) dans
+   `ANDROID_CERT_SHA256`, `app/config.py` de `planning-kent`.
 3. Lancer *Actions → Android → Run workflow* sur `main`.
 
 Ensuite, chaque changement poussé sur `main` est testé puis publié
