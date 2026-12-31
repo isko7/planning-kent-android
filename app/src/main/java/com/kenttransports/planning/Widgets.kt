@@ -6,12 +6,14 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RemoteViews
 import androidx.core.net.toUri
 import java.time.LocalDate
@@ -48,7 +50,8 @@ enum class Kind(val type: Class<out KentWidget>, val title: Int, val w: Int, val
 }
 
 /** Ce qu'un widget doit savoir pour se dessiner. */
-class Scene(val planning: Planning?, val signedIn: Boolean, val now: LocalDateTime, val fetched: LocalDateTime, val driver: Int = 0, val offset: Int = 0) {
+class Scene(val planning: Planning?, val signedIn: Boolean, val now: LocalDateTime, val fetched: LocalDateTime, val driver: Int = 0, val offset: Int = 0,
+            val look: Look = Look()) {
     val today: LocalDate = now.toLocalDate()
     val missions = planning?.of(driver).orEmpty()
 
@@ -69,7 +72,7 @@ object Widgets {
     fun any(context: Context) = Kind.entries.any { ids(context, it).isNotEmpty() }
 
     fun scene(store: Store, widget: Int = 0) =
-        Scene(store.planning, store.token != null, LocalDateTime.now(PARIS), store.fetched, if (store.planning?.admin == true) store.driver(widget) else 0, store.offset(widget))
+        Scene(store.planning, store.token != null, LocalDateTime.now(PARIS), store.fetched, if (store.planning?.admin == true) store.driver(widget) else 0, store.offset(widget), store.look(widget))
 
     fun draw(context: Context, store: Store) {
         val manager = AppWidgetManager.getInstance(context)
@@ -88,19 +91,32 @@ object Widgets {
     /** w et h : taille du widget en dp. */
     fun views(context: Context, scene: Scene, kind: Kind, id: Int, w: Float, h: Float): RemoteViews {
         val planning = scene.planning
-        if (planning?.allowed == false) return message(context, R.string.no_planning)
+        if (planning?.allowed == false) return message(context, scene, R.string.no_planning)
         if (kind != Kind.SEARCH) {
-            if (planning == null) return message(context, if (scene.signedIn) R.string.waiting else R.string.sign_in)
-            if (kind.adminOnly && !planning.admin) return message(context, R.string.admin_only)
+            if (planning == null) return message(context, scene, if (scene.signedIn) R.string.waiting else R.string.sign_in)
+            if (kind.adminOnly && !planning.admin) return message(context, scene, R.string.admin_only)
         }
         return when (kind) {
             Kind.MONTH -> month(context, scene, planning!!, id, w, h)
             Kind.WEEK -> week(context, scene, planning!!, id, w, h)
             Kind.LIST, Kind.FLIGHTS, Kind.CHECK -> list(context, scene, kind, id)
             Kind.NEXT -> next(context, scene, w, h)
-            Kind.SEARCH -> search(context, h)
-            Kind.SHORTCUTS -> shortcuts(context, planning!!.admin, w)
+            Kind.SEARCH -> search(context, scene, h)
+            Kind.SHORTCUTS -> shortcuts(context, scene, planning!!.admin, w)
         }
+    }
+
+    /** Le widget tel qu'il s'affiche, pour le montrer dans l'appli : Android ne remplit les listes que sur l'écran d'accueil. */
+    fun preview(context: Context, scene: Scene, kind: Kind, w: Float, h: Float): View {
+        val view = views(context, scene, kind, 0, w, h).apply(context, FrameLayout(context))
+        val list = view.findViewById<View>(R.id.list) ?: return view
+        val rows = Lists.rows(context, scene, kind)
+        val stack = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        rows.forEach { stack.addView(it.apply(context, stack)) }
+        list.visibility = View.GONE
+        (list.parent as ViewGroup).addView(stack)
+        view.findViewById<View>(R.id.empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        return view
     }
 
     // ---------------------------------------------------------------- ce qu'ouvre un appui
@@ -112,7 +128,7 @@ object Widgets {
     private fun action(context: Context, action: String, id: Int, step: Int = 0): PendingIntent = PendingIntent.getBroadcast(context, 0,
         Intent(context, RefreshReceiver::class.java).setAction(action).setData("kent://widget/$id/$step".toUri()), PendingIntent.FLAG_IMMUTABLE)
 
-    private fun message(context: Context, text: Int) = RemoteViews(context.packageName, R.layout.widget_message).apply {
+    private fun message(context: Context, scene: Scene, text: Int) = scene.look.views(context, R.layout.widget_message).apply {
         setTextViewText(R.id.message, context.getString(text))
         setOnClickPendingIntent(android.R.id.background, site(context))
     }
@@ -126,8 +142,7 @@ object Widgets {
         val note = if (old) context.getString(R.string.stale, scene.fetched.format(DateTimeFormatter.ofPattern("d/MM à HH:mm", Locale.FRANCE)))
             else if (!planning.admin) "" else planning.drivers.find { it.id == scene.driver }?.name ?: context.getString(R.string.all_drivers)
         views.setTextViewText(R.id.note, note)
-        val color = if (old) R.color.accent else R.color.muted
-        if (Build.VERSION.SDK_INT >= 31) views.setColor(R.id.note, "setTextColor", color) else views.setTextColor(R.id.note, context.getColor(color))
+        scene.look.tint(context, views, R.id.note, if (old) R.color.accent else R.color.muted)
         views.setOnClickPendingIntent(R.id.refresh, action(context, RefreshReceiver.FETCH, 0))
     }
 
@@ -141,11 +156,11 @@ object Widgets {
 
     // ---------------------------------------------------------------- mois et semaine
     private fun month(context: Context, scene: Scene, planning: Planning, id: Int, w: Float, h: Float): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_grid)
+        val views = scene.look.views(context, R.layout.widget_grid)
         val month = YearMonth.from(scene.today).plusMonths(scene.offset.toLong())
         header(context, views, scene, title("LLLL yyyy", month.atDay(1)))
         arrows(context, views, id, back = month.atDay(1) > planning.from.plusDays(6), forward = month.atEndOfMonth() < planning.to.minusDays(6))
-        grid(context, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, night).month(month, scene.today, scene.missions) }
+        grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).month(month, scene.today, scene.missions) }
         val byDay = scene.missions.groupBy { it.date }
         views.removeAllViews(R.id.rows)
         views.addView(R.id.rows, RemoteViews(context.packageName, R.layout.grid_head))
@@ -158,13 +173,13 @@ object Widgets {
     }
 
     private fun week(context: Context, scene: Scene, planning: Planning, id: Int, w: Float, h: Float): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_grid)
+        val views = scene.look.views(context, R.layout.widget_grid)
         val monday = Grid.monday(scene.today).plusWeeks(scene.offset.toLong())
         val sunday = monday.plusDays(6)
         val from = if (monday.month == sunday.month) "${monday.dayOfMonth}" else title("d MMM", monday)
         header(context, views, scene, "$from – ${title("d MMM", sunday)}")
         arrows(context, views, id, back = monday > planning.from, forward = sunday < planning.to)
-        grid(context, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, night).week(monday, scene.today, scene.missions, scene.several) }
+        grid(context, scene.look, views) { night -> Grid(context, w - SIDES, h - HEADER - BOTTOM, scene.look, night).week(monday, scene.today, scene.missions, scene.several) }
         val byDay = scene.missions.groupBy { it.date }
         views.removeAllViews(R.id.rows)
         for (i in 0..6) {
@@ -177,14 +192,11 @@ object Widgets {
 
     private fun title(pattern: String, day: LocalDate) = day.format(DateTimeFormatter.ofPattern(pattern, Locale.FRANCE)).replaceFirstChar { it.titlecase(Locale.FRANCE) }
 
-    /** Android 12 et plus : l'image claire et la sombre, le téléphone choisit. */
-    private fun grid(context: Context, views: RemoteViews, draw: (Boolean) -> Grid) {
-        if (Build.VERSION.SDK_INT >= 31) {
+    /** Thème automatique, Android 12 et plus : l'image claire et la sombre, le téléphone choisit. */
+    private fun grid(context: Context, look: Look, views: RemoteViews, draw: (Boolean) -> Grid) {
+        if (look.theme == Look.Theme.AUTO && Build.VERSION.SDK_INT >= 31)
             views.setIcon(R.id.grid, "setImageIcon", Icon.createWithBitmap(draw(false).bitmap), Icon.createWithBitmap(draw(true).bitmap))
-        } else {
-            val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-            views.setImageViewBitmap(R.id.grid, draw(night).bitmap)
-        }
+        else views.setImageViewBitmap(R.id.grid, draw(look.night(context)).bitmap)
     }
 
     /** Bouton invisible d'un jour : sa semaine dans l'agenda du site ; lu à voix haute pour qui n'y voit pas. */
@@ -197,7 +209,7 @@ object Widgets {
 
     // ---------------------------------------------------------------- listes : le contenu est dans Lists.kt
     private fun list(context: Context, scene: Scene, kind: Kind, id: Int): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_list)
+        val views = scene.look.views(context, R.layout.widget_list)
         header(context, views, scene, context.getString(kind.title))
         if (kind == Kind.CHECK) views.setTextViewText(R.id.note, "")
         views.setTextViewText(R.id.empty, context.getString(when (kind) { Kind.LIST -> R.string.no_mission; Kind.FLIGHTS -> R.string.no_flight; else -> R.string.nothing_to_check }))
@@ -214,10 +226,10 @@ object Widgets {
 
     // ---------------------------------------------------------------- prochaine mission
     private fun next(context: Context, scene: Scene, w: Float, h: Float): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_next)
+        val views = scene.look.views(context, R.layout.widget_next)
         // Dans une même journée, une mission sans horaire ne passe pas devant celles qui en ont un.
         val m = scene.missions.filter { it.to > scene.now }.minWithOrNull(compareBy({ it.date }, { it.start == null }, { it.from }, { it.to }))
-            ?: return message(context, R.string.no_mission)
+            ?: return message(context, scene, R.string.no_mission)
         val small = w < 220
         val running = m.timed && m.from <= scene.now
         val day = when (m.date) {
@@ -251,8 +263,8 @@ object Widgets {
     }
 
     // ---------------------------------------------------------------- recherche de vol
-    private fun search(context: Context, h: Float): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_search)
+    private fun search(context: Context, scene: Scene, h: Float): RemoteViews {
+        val views = scene.look.views(context, R.layout.widget_search)
         views.setOnClickPendingIntent(R.id.field, PendingIntent.getActivity(context, 0,
             Intent(context, FlightSearchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
         views.setViewVisibility(R.id.boards, if (h >= 104) View.VISIBLE else View.GONE)
@@ -263,20 +275,21 @@ object Widgets {
     }
 
     // ---------------------------------------------------------------- raccourcis
-    private class Shortcut(val icon: Int, val label: Int, val path: String?)
+    private class Shortcut(val icon: Int, val label: Int, val path: String?, val color: Int = R.color.text)
 
-    private fun shortcuts(context: Context, admin: Boolean, w: Float): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_shortcuts)
+    private fun shortcuts(context: Context, scene: Scene, admin: Boolean, w: Float): RemoteViews {
+        val views = scene.look.views(context, R.layout.widget_shortcuts)
         val all = listOfNotNull(
-            Shortcut(R.drawable.ic_plus, R.string.go_new, "/missions/nouveau").takeIf { admin },
+            Shortcut(R.drawable.ic_plus, R.string.go_new, "/missions/nouveau", R.color.accent).takeIf { admin },
             Shortcut(R.drawable.ic_calendar, R.string.go_planning, "/planning/"),
             Shortcut(R.drawable.ic_list, R.string.go_missions, "/missions/"),
             Shortcut(R.drawable.ic_plane, R.string.go_flight, null),
             Shortcut(R.drawable.ic_route, R.string.go_tours, "/tournees/").takeIf { admin })
         views.removeAllViews(R.id.row)
         for (s in all.take((w / 62).toInt().coerceAtLeast(2))) {
-            val item = RemoteViews(context.packageName, R.layout.shortcut)
+            val item = scene.look.views(context, R.layout.shortcut)
             item.setImageViewResource(R.id.icon, s.icon)
+            if (!scene.look.plain) scene.look.tint(context, item, R.id.icon, s.color)
             item.setTextViewText(R.id.label, context.getString(s.label))
             item.setOnClickPendingIntent(R.id.shortcut, if (s.path != null) site(context, s.path) else PendingIntent.getActivity(context, 0,
                 Intent(context, FlightSearchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))

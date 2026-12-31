@@ -60,11 +60,24 @@ class Store(context: Context) {
     fun driver(widget: Int) = p.getInt("driver:$widget", 0)
     fun setDriver(widget: Int, driver: Int) = p.edit { putInt("driver:$widget", driver) }
 
+    /** Apparence : celle du widget s'il en a une à lui, sinon celle de tous. */
+    fun look(widget: Int = 0) = Look(Look.Theme.entries.getOrElse(p.getInt("theme:$widget", p.getInt("theme", 0))) { Look.Theme.AUTO },
+        p.getInt("opacity:$widget", p.getInt("opacity", 100)))
+
+    /** Pour un widget, ou pour tous (0) : ceux qui avaient la leur la perdent. */
+    fun setLook(look: Look, widget: Int = 0) = p.edit {
+        if (widget == 0) {
+            for (key in p.all.keys) if (key.startsWith("theme:") || key.startsWith("opacity:")) remove(key)
+            putInt("theme", look.theme.ordinal).putInt("opacity", look.opacity)
+        } else if (look == look()) remove("theme:$widget").remove("opacity:$widget")
+        else putInt("theme:$widget", look.theme.ordinal).putInt("opacity:$widget", look.opacity)
+    }
+
     /** Mois ou semaine affichés par rapport à aujourd'hui (flèches). Passé dix minutes, le widget
         revient à aujourd'hui dès qu'il se redessine. */
     fun offset(widget: Int) = if (System.currentTimeMillis() - p.getLong("moved:$widget", 0) < 10 * 60_000L) p.getInt("offset:$widget", 0) else 0
     fun setOffset(widget: Int, offset: Int) = p.edit { putInt("offset:$widget", offset).putLong("moved:$widget", System.currentTimeMillis()) }
-    fun remove(widgets: IntArray) = p.edit { for (id in widgets) remove("driver:$id").remove("offset:$id").remove("moved:$id") }
+    fun remove(widgets: IntArray) = p.edit { for (id in widgets) for (key in listOf("driver", "theme", "opacity", "offset", "moved")) remove("$key:$id") }
 
     companion object {
         // Relues par chaque widget et chaque liste : une seule lecture par fichier reçu.

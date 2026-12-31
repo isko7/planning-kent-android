@@ -3,7 +3,10 @@
 Le [planning KENT](https://github.com/isko7/planning-kent) en plein écran, sans
 se reconnecter, et ses widgets pour l'écran d'accueil : mois, semaine, missions
 à venir, prochaine mission, recherche de vol, vols à suivre, à vérifier,
-raccourcis. Un chauffeur n'y voit que ses missions.
+raccourcis. Un chauffeur n'y voit que ses missions. Le thème (automatique, clair
+ou sombre) et l'opacité du fond se règlent pour tous les widgets dans les
+réglages de l'appli, ou pour un seul par un appui long dessus (Android 12 et
+plus) ; ils se choisissent aussi en posant un widget.
 
 L'appli n'est pas sur le Play Store : l'APK est publié dans les *Releases* de ce
 dépôt, qui doit être **public** pour que les téléphones le téléchargent. Elle se
@@ -16,7 +19,8 @@ Kotlin, sans autre dépendance qu'`androidx.core`, dans
 
 - `StartActivity` : le site, la connexion, les PDF (ouverts dans l'appli du
   téléphone), les pièces jointes ; `Screens` : réglages, recherche de vol ;
-- `Widgets`, `Grid`, `Lists` : dessin des widgets ; `Fetch`, `Refresh`,
+- `Widgets`, `Grid`, `Lists` : dessin des widgets ; `Look` : leurs couleurs et
+  leur opacité, à compléter pour tout nouveau texte ; `Fetch`, `Refresh`,
   `Store` : lecture horaire, redessin, données gardées, effacées à la
   déconnexion ; `Planning` : missions reçues ;
 - `FlightApps` : Flightradar24 et Paris Aéroport, dans leur appli si elle est

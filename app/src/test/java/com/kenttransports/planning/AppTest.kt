@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -253,14 +254,40 @@ class AppTest {
         list.onDataSetChanged(); assertNull(list.getViewAt(10_000)); assertEquals(5, list.viewTypeCount)
     }
 
-    @Test fun chooseDriver() {
+    private fun adjust(id: Int) = Robolectric.buildActivity(WidgetActivity::class.java, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)).setup().get()
+
+    /** Réglages d'un widget : chauffeur, thème, opacité. Rien n'est gardé sans « Enregistrer ». */
+    @Test fun adjustOne() {
         ready()
-        fun open() = Robolectric.buildActivity(WidgetDriverActivity::class.java, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 7)).setup().get()
-        val c = open()
-        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(2)
-        assertEquals(2, store.driver(7)); assertTrue(c.isFinishing); assertEquals(Activity.RESULT_OK, shadowOf(c).resultCode)
-        ready(Sample.json(admin = false))
-        val d = open(); assertTrue(d.isFinishing); assertEquals(Activity.RESULT_OK, shadowOf(d).resultCode); assertEquals(0, store.driver(7))
+        val manager = shadowOf(AppWidgetManager.getInstance(context))
+        val month = manager.createWidget(MonthWidget::class.java, R.layout.widget_loading); val search = manager.createWidget(SearchWidget::class.java, R.layout.widget_loading)
+        val c = adjust(month); val view = c.window.decorView
+        assertTrue(press(view, "Tous les chauffeurs")); shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(2)
+        assertTrue(press(view, "Sombre")); c.findViewById<SeekBar>(R.id.opacity).progress = 12
+        shadowOf(android.os.Looper.getMainLooper()).idle(); shot(c, "apparence-mois")
+        assertTrue(texts(view).toString(), "Opacité du fond : 60 %" in texts(view) && "EXEMPLE Sam" in texts(view))
+        assertEquals(0, store.driver(month)); assertTrue(store.look(month).plain); assertEquals(Activity.RESULT_CANCELED, shadowOf(c).resultCode)
+        assertTrue(press(view, "Enregistrer")); assertTrue(c.isFinishing); assertEquals(Activity.RESULT_OK, shadowOf(c).resultCode)
+        assertEquals(2, store.driver(month)); assertEquals(Look.Theme.DARK, store.look(month).theme); assertEquals(60, store.look(month).opacity); assertTrue(store.look(search).plain)
+        // Un widget sans missions n'a que son apparence à régler ; un chauffeur, pareil.
+        assertFalse("Missions à afficher" in texts(adjust(search).window.decorView))
+        ready(Sample.json(admin = false)); val own = adjust(month); assertFalse("Missions à afficher" in texts(own.window.decorView))
+        press(own.window.decorView, "Enregistrer"); assertEquals(0, store.driver(month))
+        MonthWidget().onDeleted(context, intArrayOf(month)); assertTrue(store.look(month).plain)
+    }
+
+    /** Depuis les réglages : tous les widgets, y compris celui qui avait son apparence. */
+    @Test fun adjustAll() {
+        kent(); ready(); store.setLook(Look(Look.Theme.LIGHT, 30), 7)
+        val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        assertTrue(press(settings.window.decorView, "Régler l'apparence"))
+        assertEquals(WidgetActivity::class.java.name, shadowOf(settings).nextStartedActivity.component!!.className)
+        val c = Robolectric.buildActivity(WidgetActivity::class.java).setup().get()
+        c.findViewById<SeekBar>(R.id.opacity).progress = 16; shadowOf(android.os.Looper.getMainLooper()).idle(); shot(c, "apparence-tous")
+        press(c.window.decorView, "Sombre"); press(c.window.decorView, "Enregistrer")
+        for (id in listOf(7, 8)) { assertEquals(Look.Theme.DARK, store.look(id).theme); assertEquals(80, store.look(id).opacity) }
+        // Remis comme les autres, un widget suit de nouveau les changements de tous.
+        store.setLook(Look(Look.Theme.LIGHT, 0), 7); store.setLook(Look(Look.Theme.DARK, 80), 7); store.setLook(Look()); assertTrue(store.look(7).plain)
     }
 
     // ---------------------------------------------------------------- écrans

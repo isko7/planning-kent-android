@@ -43,5 +43,6 @@ object Sample {
             "drivers":[$drivers],"missions":[${if (planning) shown.joinToString(",") else ""}],"alerts":[$alerts]${if (token.isEmpty()) "" else ""","token":"$token""""}}"""
     }
 
-    fun scene(json: String = json(), now: LocalDateTime = NOW, driver: Int = 0, offset: Int = 0, fetched: LocalDateTime = now) = Scene(Planning.parse(json), true, now, fetched, driver, offset)
+    fun scene(json: String = json(), now: LocalDateTime = NOW, driver: Int = 0, offset: Int = 0, fetched: LocalDateTime = now, look: Look = Look()) =
+        Scene(Planning.parse(json), true, now, fetched, driver, offset, look)
 }

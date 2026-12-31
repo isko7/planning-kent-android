@@ -1,7 +1,6 @@
 package com.kenttransports.planning
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,10 +17,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** Dessin des calendriers du mois et de la semaine : une image, sur laquelle le widget pose un bouton invisible par jour. */
-class Grid(context: Context, private val w: Float, private val h: Float, night: Boolean) {
-    private val themed = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
-        uiMode = uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-    })
+class Grid(private val context: Context, private val w: Float, private val h: Float, private val look: Look, private val night: Boolean) {
     private val scale = context.resources.displayMetrics.density.coerceAtMost(2.5f)   // au-delà, l'image pèse sans que cela se voie
     val bitmap: Bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(bitmap).apply { scale(scale, scale) }   // tout le reste est en dp
@@ -35,7 +31,7 @@ class Grid(context: Context, private val w: Float, private val h: Float, night: 
     private val chip = TextPaint(TEXT).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
     private val text = TextPaint(TEXT)
 
-    private fun color(id: Int) = themed.getColor(id)
+    private fun color(id: Int) = look.color(context, id, night)
 
     /** Une ligne par semaine, une colonne par jour ; dans chaque case, le nom des missions. */
     fun month(month: YearMonth, today: LocalDate, missions: List<Mission>): Grid {

@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -25,8 +26,10 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.net.toUri
@@ -91,6 +94,11 @@ class SettingsActivity : Activity() {
                 }
             }
         }
+        if (store.token != null && planning?.allowed != false) card {
+            title(R.string.look)
+            note(getString(if (Build.VERSION.SDK_INT >= 31) R.string.look_note else R.string.look_note_old))
+            addView(button(R.string.look_open, primary = false) { startActivity(Intent(context, WidgetActivity::class.java)) }, space(8))
+        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) card {
             title(R.string.notify)
             note(getString(R.string.notify_note))
@@ -146,25 +154,113 @@ class SettingsActivity : Activity() {
     private fun LinearLayout.note(text: String) = addView(label(text, 15f, R.color.muted), space(4))
 }
 
-/** Posé par un administrateur, un widget demande quel chauffeur il montre. Un appui long permet d'en changer (Android 12 et plus). */
-class WidgetDriverActivity : Activity() {
+/** Réglages d'un widget : chauffeur, thème, opacité du fond, et leur effet sur le fond d'écran du téléphone. S'ouvrent quand on le pose, puis
+    par un appui long (Android 12 et plus). Sans widget désigné : l'apparence de tous. */
+class WidgetActivity : Activity() {
+    private val store by lazy { Store(this) }
+    private val widget by lazy { intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0) }
+    private val manager by lazy { AppWidgetManager.getInstance(this) }
+    private val kind by lazy { Kind.entries.find { widget in Widgets.ids(this, it) } ?: Kind.MONTH }
+    private var driver = 0
+    private var theme = Look.Theme.AUTO
+    private var opacity = 100
+    private lateinit var preview: FrameLayout
+    private lateinit var choices: LinearLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
-        val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)
-        setResult(RESULT_CANCELED, result)
-        if (widget == 0) return finish()
-        val store = Store(this)
-        val planning = store.planning
-        fun done(driver: Int) {
-            store.setDriver(widget, driver)
-            setResult(RESULT_OK, result)
-            Refresh.all(this)
-            finish()
-        }
-        if (planning == null || !planning.admin || planning.drivers.isEmpty()) return done(0)   // chauffeur : ses missions, rien à choisir
-        chooseDriver(planning, store.driver(widget), ::finish, ::done)
+        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+        val look = store.look(widget)
+        driver = savedInstanceState?.getInt("driver") ?: store.driver(widget)
+        theme = savedInstanceState?.getInt("theme")?.let { Look.Theme.entries[it] } ?: look.theme
+        opacity = savedInstanceState?.getInt("opacity") ?: look.opacity
+        // L'aperçu est une image : un appui n'y ouvre rien.
+        preview = object : FrameLayout(this) { override fun onInterceptTouchEvent(event: MotionEvent) = true }
+        preview.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB -> if (r - l != oldR - oldL || b - t != oldB - oldT) preview.post(::show) }
+        val p = dp(18)
+        choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(p, p, p, p) }
+        val panel = ScrollView(this).apply { background = shape(getColor(R.color.card), 0, 0); addView(choices) }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(panel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                preview.setPadding(bars.left, bars.top, bars.right, 0)
+                choices.setPadding(p + bars.left, p, p + bars.right, p + bars.bottom)
+                insets
+            }
+        })
+        render()
     }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putInt("driver", driver)
+        out.putInt("theme", theme.ordinal)
+        out.putInt("opacity", opacity)
+    }
+
+    private fun render() {
+        choices.removeAllViews()
+        choices.addView(label(getString(if (widget == 0) R.string.look else kind.title), 19f, R.color.text, bold = true))
+        if (widget == 0) choices.addView(label(getString(R.string.look_all), 14f, R.color.muted), space(4))
+        val planning = store.planning
+        if (widget != 0 && kind.driver && planning?.admin == true && planning.drivers.isNotEmpty()) {
+            choices.addView(label(getString(R.string.choose_driver), 14f, R.color.muted, bold = true), space(16))
+            val name = planning.drivers.find { it.id == driver }?.name ?: getString(R.string.all_drivers)
+            choices.addView(chip(name, false) { chooseDriver(planning, driver, {}) { driver = it; render(); show() } }, space(6))
+        }
+        choices.addView(label(getString(R.string.theme), 14f, R.color.muted, bold = true), space(16))
+        choices.addView(LinearLayout(this).apply {
+            for (t in Look.Theme.entries) addView(chip(getString(t.label), t == theme) { theme = t; render(); show() },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, if (t == Look.Theme.AUTO) 1.35f else 1f).apply { if (t.ordinal > 0) marginStart = dp(6) })
+        }, space(6))
+        val title = label(getString(R.string.opacity, opacity), 14f, R.color.muted, bold = true)
+        choices.addView(title, space(16))
+        choices.addView(SeekBar(this).apply {
+            id = R.id.opacity
+            contentDescription = getString(R.string.opacity_label)
+            max = 100 / STEP
+            progress = opacity / STEP
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    opacity = value * STEP
+                    title.text = getString(R.string.opacity, opacity)
+                    show()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }, space(8))
+        choices.addView(button(R.string.save) { save() }, space(16))
+    }
+
+    /** Le widget à sa taille sur l'écran d'accueil, ou plus petit s'il ne tient pas. */
+    private fun show() {
+        val density = resources.displayMetrics.density
+        val margin = 16
+        val room = { size: Int, used: Int -> (size - used) / density - 2 * margin }
+        val options = manager.getAppWidgetOptions(widget)
+        fun size(option: String, usual: Int, most: Float) = (options.getInt(option).takeIf { it > 0 } ?: usual).toFloat().coerceAtMost(most)
+        val w = size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, kind.w, room(preview.width, preview.paddingLeft + preview.paddingRight))
+        val h = size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, kind.h, room(preview.height, preview.paddingTop))
+        preview.removeAllViews()
+        if (w < 40 || h < 40) return   // écran couché : pas la place
+        val kept = Widgets.scene(store)
+        val scene = Scene(kept.planning, kept.signedIn, kept.now, kept.fetched, if (kept.planning?.admin == true) driver else 0, 0, Look(theme, opacity))
+        preview.addView(Widgets.preview(this, scene, kind, w, h), FrameLayout.LayoutParams((w * density).toInt(), (h * density).toInt(), Gravity.CENTER))
+    }
+
+    private fun save() {
+        if (widget != 0) store.setDriver(widget, if (kind.driver && store.planning?.admin == true) driver else 0)
+        store.setLook(Look(theme, opacity), widget)
+        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+        Refresh.all(this)
+        finish()
+    }
+
+    private companion object { const val STEP = 5 }
 }
 
 private fun Activity.chooseDriver(planning: Planning, current: Int, cancelled: () -> Unit, chosen: (Int) -> Unit) {

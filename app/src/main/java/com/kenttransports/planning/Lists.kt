@@ -23,7 +23,7 @@ object Lists {
         return when (kind) {
             Kind.LIST -> byDay(context, scene, coming.take(MOST)) { mission(context, scene, it, scene.several) }
             Kind.FLIGHTS -> byDay(context, scene, coming.filter { it.flight?.fr24?.isNotEmpty() == true }) { flight(context, scene, it, it.flight!!) }
-            Kind.CHECK -> planning.alerts.map { alert(context, it) } +
+            Kind.CHECK -> planning.alerts.map { alert(context, scene, it) } +
                 byDay(context, scene, coming.filter { it.check.isNotEmpty() }) { mission(context, scene, it, driver = true, it.check.joinToString(" · ")) }
             else -> emptyList()
         }
@@ -39,10 +39,10 @@ object Lists {
             scene.today.plusDays(1) -> context.getString(R.string.tomorrow) + " · " + date
             else -> date.replaceFirstChar { it.titlecase(Locale.FRANCE) }
         }
-        return RemoteViews(context.packageName, if (day == scene.today) R.layout.item_today else R.layout.item_day).apply { setTextViewText(R.id.day, text) }
+        return scene.look.views(context, if (day == scene.today) R.layout.item_today else R.layout.item_day).apply { setTextViewText(R.id.day, text) }
     }
 
-    private fun mission(context: Context, scene: Scene, m: Mission, driver: Boolean, warning: String = "") = RemoteViews(context.packageName, R.layout.item_mission).apply {
+    private fun mission(context: Context, scene: Scene, m: Mission, driver: Boolean, warning: String = "") = scene.look.views(context, R.layout.item_mission).apply {
         setInt(R.id.bar, "setBackgroundColor", m.color)
         setTextViewText(R.id.start, m.start?.format(Grid.HM) ?: "—")
         setTextViewText(R.id.end, m.end?.format(Grid.HM).orEmpty())
@@ -58,7 +58,7 @@ object Lists {
         open(R.id.item, m.url)
     }
 
-    private fun flight(context: Context, scene: Scene, m: Mission, f: Flight) = RemoteViews(context.packageName, R.layout.item_flight).apply {
+    private fun flight(context: Context, scene: Scene, m: Mission, f: Flight) = scene.look.views(context, R.layout.item_flight).apply {
         setInt(R.id.bar, "setBackgroundColor", m.color)
         setTextViewText(R.id.flight, listOf("${f.icon} ${f.number}", f.time).filter { it.isNotBlank() }.joinToString(" · "))
         setTextViewText(R.id.detail, listOf(f.city, m.label, m.driver.takeIf { scene.several }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "))
@@ -68,7 +68,7 @@ object Lists {
         if (f.adp.isNotEmpty()) open(R.id.adp, f.adp)
     }
 
-    private fun alert(context: Context, a: Alert) = RemoteViews(context.packageName, R.layout.item_alert).apply {
+    private fun alert(context: Context, scene: Scene, a: Alert) = scene.look.views(context, R.layout.item_alert).apply {
         setTextViewText(R.id.alert, a.text)
         open(R.id.alert, a.url)
     }

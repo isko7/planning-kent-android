@@ -1,0 +1,3 @@
+<!-- Fond d'un widget, à part pour en régler l'opacité (Look.kt). -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/back" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+    android:src="@drawable/widget_bg" android:importantForAccessibility="no" />
